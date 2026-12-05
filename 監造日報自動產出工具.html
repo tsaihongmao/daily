@@ -1,0 +1,1280 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>監造日報自動產出工具（全精準校準版）</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+  :root {
+    --primary: #1a73e8;
+    --primary-hover: #1557b0;
+    --bg: #f4f6f9;
+    --card: #ffffff;
+    --border: #d0d7de;
+    --text: #1f2328;
+    --muted: #59636e;
+    --success: #1a7f37;
+    --warn: #bf8700;
+    --danger: #cf222e;
+  }
+  * { box-sizing: border-box; font-family: "Microsoft JhengHei", "微軟正黑體", sans-serif; }
+  body { margin: 0; padding: 20px; background: var(--bg); color: var(--text); }
+  .container { max-width: 1120px; margin: 0 auto; }
+  header {
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+    padding: 16px 22px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+  }
+  header h1 { margin: 0; font-size: 19px; color: var(--primary); }
+  header .sub { font-size: 13px; color: var(--muted); margin-top: 4px; }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+    padding: 16px 20px; margin-bottom: 16px;
+  }
+  .card-title { font-size: 15px; font-weight: bold; margin: 0 0 12px 0; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+  .btn {
+    border: 1px solid var(--border); background: #fff; color: var(--text);
+    padding: 8px 14px; border-radius: 6px; font-size: 13px; font-weight: bold; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px; transition: 0.15s;
+  }
+  .btn:hover { background: #f3f4f6; }
+  .btn-primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+  .btn-primary:hover { background: var(--primary-hover); }
+  .btn-primary:disabled { background: #94bdf2; border-color: #94bdf2; cursor: not-allowed; }
+  .btn-success { background: var(--success); color: #fff; border-color: var(--success); }
+  .btn-success:hover { background: #14632b; }
+
+  .drop-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  @media (max-width: 820px) { .drop-grid { grid-template-columns: 1fr; } }
+  .drop-zone {
+    border: 2px dashed #9fb3c8; border-radius: 8px; padding: 14px; text-align: center;
+    background: #f8fafc; cursor: pointer; transition: 0.2s; position: relative;
+  }
+  .drop-zone:hover, .drop-zone.dragover { border-color: var(--primary); background: #eef5ff; }
+  .drop-zone.loaded { border-style: solid; border-color: var(--success); background: #f0fdf4; }
+  .drop-zone .vendor-badge {
+    display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: bold;
+    background: #e1ecf4; color: #0969da; margin-bottom: 6px;
+  }
+  .drop-zone.loaded .vendor-badge { background: #dcfce7; color: var(--success); }
+  .drop-zone .file-name { font-size: 13px; font-weight: bold; word-break: break-all; margin: 4px 0; min-height: 34px; display: flex; align-items: center; justify-content: center; }
+  .drop-zone .hint { font-size: 12px; color: var(--muted); }
+  .drop-zone .clear-btn {
+    position: absolute; top: 8px; right: 8px; border: none; background: transparent;
+    color: var(--muted); font-size: 14px; cursor: pointer; display: none;
+  }
+  .drop-zone.loaded .clear-btn { display: block; }
+
+  .settings-row { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; font-size: 13px; }
+  .settings-row label { display: flex; align-items: center; gap: 6px; }
+  .settings-row input, .settings-row select {
+    padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px;
+  }
+
+  .preview-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 12px; }
+  @media (max-width: 820px) { .preview-grid { grid-template-columns: 1fr; } }
+  .vendor-box { border: 1px solid var(--border); border-radius: 8px; padding: 12px; background: #fafbfc; }
+  .vendor-box h4 { margin: 0 0 8px 0; font-size: 14px; color: var(--primary); }
+  .field-row { display: flex; gap: 8px; margin-bottom: 8px; align-items: center; font-size: 13px; }
+  .field-row input { width: 90px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 4px; font-weight: bold; }
+  textarea {
+    width: 100%; border: 1px solid var(--border); border-radius: 6px; padding: 8px;
+    font-size: 13px; line-height: 1.5; resize: vertical; color: #111;
+  }
+
+  .crop-preview-grid {
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 10px;
+  }
+  .crop-item { border: 1px solid var(--border); border-radius: 6px; padding: 8px; background: #fff; }
+  .crop-item .cap { font-size: 12px; font-weight: bold; color: var(--muted); margin-bottom: 4px; }
+  .crop-item img { max-width: 100%; border: 1px solid #e2e8f0; display: block; }
+
+  .log-box {
+    background: #1e293b; color: #e2e8f0; border-radius: 8px; padding: 12px;
+    font-family: Consolas, "Microsoft JhengHei", monospace; font-size: 12px;
+    height: 220px; overflow-y: auto; white-space: pre-wrap; line-height: 1.5;
+  }
+  .tag-ok { color: #4ade80; }
+  .tag-warn { color: #facc15; }
+  .tag-err { color: #f87171; }
+  .tag-debug { color: #94a3b8; }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div>
+      <h1>監造日報自動產出工具（全精準校準版）</h1>
+      <div class="sub">分欄鎖定預定/實際進度＋防百分比符號誤判＋四捨五入至小數第二位＋智慧項次串接</div>
+    </div>
+    <div style="display:flex; gap:8px; align-items:center;">
+      <span id="tplStatus" style="font-size:12px; color:var(--warn); font-weight:bold;">⚠ 尚未載入 Excel 範本</span>
+      <button class="btn btn-primary" onclick="document.getElementById('tplInput').click()">📂 載入 監造日報.xlsx 範本</button>
+      <input type="file" id="tplInput" accept=".xlsx" style="display:none" onchange="handleTemplateUpload(event)" />
+    </div>
+  </header>
+
+  <div class="card">
+    <div class="card-title">
+      <span>步驟 1：放入三家廠商施工日誌 PDF（支援拖曳或一次多選自動分派）</span>
+      <div>
+        <button class="btn" style="background:#eef5ff; border-color:#9fb3c8;" onclick="document.getElementById('batchPdfInput').click()">📂 一次選取 3 個 PDF（自動分派）</button>
+        <input type="file" id="batchPdfInput" accept=".pdf" multiple style="display:none" onchange="handleBatchFiles(event)" />
+      </div>
+    </div>
+
+    <div class="drop-grid">
+      <div class="drop-zone" id="zone-麗明" onclick="document.getElementById('file-麗明').click()"
+           ondragover="onDragOver(event, '麗明')" ondragleave="onDragLeave(event, '麗明')" ondrop="onDrop(event, '麗明')">
+        <button class="clear-btn" title="清除檔案" onclick="clearSlot(event, '麗明')">✕</button>
+        <span class="vendor-badge">1. 麗明營造</span>
+        <div class="file-name" id="name-麗明">點擊選擇或拖曳 PDF 至此</div>
+        <div class="hint">施工項目：土建類下一行～勞安類上一行｜查驗：8F廁所起讀</div>
+        <input type="file" id="file-麗明" accept=".pdf" style="display:none" onchange="handleSingleFile(event, '麗明')" />
+      </div>
+
+      <div class="drop-zone" id="zone-擎邦" onclick="document.getElementById('file-擎邦').click()"
+           ondragover="onDragOver(event, '擎邦')" ondragleave="onDragLeave(event, '擎邦')" ondrop="onDrop(event, '擎邦')">
+        <button class="clear-btn" title="清除檔案" onclick="clearSlot(event, '擎邦')">✕</button>
+        <span class="vendor-badge">2. 擎邦國際</span>
+        <div class="file-name" id="name-擎邦">點擊選擇或拖曳 PDF 至此</div>
+        <div class="hint">施工項目：機電類下一行起算｜查驗：五、取樣試驗紀錄</div>
+        <input type="file" id="file-擎邦" accept=".pdf" style="display:none" onchange="handleSingleFile(event, '擎邦')" />
+      </div>
+
+      <div class="drop-zone" id="zone-潤德" onclick="document.getElementById('file-潤德').click()"
+           ondragover="onDragOver(event, '潤德')" ondragleave="onDragLeave(event, '潤德')" ondrop="onDrop(event, '潤德')">
+        <button class="clear-btn" title="清除檔案" onclick="clearSlot(event, '潤德')">✕</button>
+        <span class="vendor-badge">3. 潤德設計</span>
+        <div class="file-name" id="name-潤德">點擊選擇或拖曳 PDF 至此</div>
+        <div class="hint">定位：預定/實際進度 / 一、施工概況備註欄</div>
+        <input type="file" id="file-潤德" accept=".pdf" style="display:none" onchange="handleSingleFile(event, '潤德')" />
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">
+      <span>步驟 2：執行解析與匯出 Excel</span>
+    </div>
+    <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:center;">
+      <button class="btn btn-primary" id="btnParse" onclick="parseAllPdfs()" style="padding:10px 20px; font-size:14px;">
+        ▶ 1. 自動解析 3 個 PDF 並帶入資料
+      </button>
+      <button class="btn btn-success" id="btnExport" onclick="exportExcel()" style="padding:10px 20px; font-size:14px;">
+        ⬇ 2. 生成並下載監造日報 Excel
+      </button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">
+      <span>步驟 3：解析結果預覽與微調（進度皆已自動四捨五入至小數第二位）</span>
+    </div>
+    <div class="settings-row" style="margin-bottom:12px;">
+      <label>填表日期：<input type="date" id="reportDate" value="2026-12-04" /></label>
+      <label>上午天氣：
+        <select id="weatherAm"><option value="晴">晴</option><option value="陰">陰</option><option value="雨">雨</option></select>
+      </label>
+      <label>下午天氣：
+        <select id="weatherPm"><option value="晴">晴</option><option value="陰">陰</option><option value="雨">雨</option></select>
+      </label>
+      <label><input type="checkbox" id="safetyPassed" checked /> 施工前檢查事項已完成</label>
+    </div>
+
+    <div class="preview-grid">
+      <div class="vendor-box">
+        <h4>麗明營造</h4>
+        <div class="field-row">
+          <span>預定(%)：</span><input type="number" step="0.01" id="lmPlan" value="" onchange="this.value=formatTwoDecimals(this.value)" />
+          <span>實際(%)：</span><input type="number" step="0.01" id="lmAct" value="" onchange="this.value=formatTwoDecimals(this.value)" />
+        </div>
+        <div style="font-size:12px; color:var(--muted); margin-bottom:4px;">本日重要施工項目（土建類下一行～勞安類上一行）：</div>
+        <textarea id="lmWork" rows="4"></textarea>
+        <div style="font-size:12px; color:var(--muted); margin:6px 0 4px 0;">二、施工查驗/會勘項目（從 8F廁所 開始讀取）：</div>
+        <textarea id="lmInsp" rows="2"></textarea>
+      </div>
+
+      <div class="vendor-box">
+        <h4>擎邦國際</h4>
+        <div class="field-row">
+          <span>預定(%)：</span><input type="number" step="0.01" id="qbPlan" value="" onchange="this.value=formatTwoDecimals(this.value)" />
+          <span>實際(%)：</span><input type="number" step="0.01" id="qbAct" value="" onchange="this.value=formatTwoDecimals(this.value)" />
+        </div>
+        <div style="font-size:12px; color:var(--muted); margin-bottom:4px;">本日重要施工項目（機電類下一行起算）：</div>
+        <textarea id="qbWork" rows="4"></textarea>
+        <div style="font-size:12px; color:var(--muted); margin:6px 0 4px 0;">二、施工查驗/會勘項目（五、取樣試驗紀錄，無則留空）：</div>
+        <textarea id="qbInsp" rows="2"></textarea>
+      </div>
+
+      <div class="vendor-box">
+        <h4>潤德設計</h4>
+        <div class="field-row">
+          <span>預定(%)：</span><input type="number" step="0.01" id="rdPlan" value="" onchange="this.value=formatTwoDecimals(this.value)" />
+          <span>實際(%)：</span><input type="number" step="0.01" id="rdAct" value="" onchange="this.value=formatTwoDecimals(this.value)" />
+        </div>
+        <div style="font-size:12px; color:var(--muted); margin-bottom:4px;">本日重要施工項目（一、施工概況備註欄）：</div>
+        <textarea id="rdWork" rows="4"></textarea>
+        <div style="font-size:12px; color:var(--muted); margin:6px 0 4px 0;">二、施工查驗/會勘項目（無則留空）：</div>
+        <textarea id="rdInsp" rows="2"></textarea>
+      </div>
+    </div>
+
+    <details open style="margin-bottom:12px; border:1px solid var(--border); border-radius:8px; padding:10px; background:#f8fafc;">
+      <summary style="cursor:pointer; font-weight:bold; font-size:13px; color:var(--primary);">🔍 實際裁切圖片預覽（確認座標框是否切準）</summary>
+      <div class="crop-preview-grid" id="cropPreviewGrid">
+        <div style="font-size:12px; color:var(--muted);">執行解析後，此處將顯示麗明與擎邦各區塊實際裁切影像。</div>
+      </div>
+    </details>
+
+    <div class="log-box" id="logBox">系統就緒。首次使用請先點右上角「載入 監造日報.xlsx 範本」。</div>
+  </div>
+</div>
+
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+const STORAGE_KEY_TPL = "jian_zao_daily_report_tpl_b64_v8";
+let templateArrayBuffer = null;
+const slots = { "麗明": null, "擎邦": null, "潤德": null };
+
+function roundToTwo(num) {
+  const n = parseFloat(num);
+  if (isNaN(n)) return 0;
+  return Math.round((n + Number.EPSILON) * 100) / 100;
+}
+
+function formatTwoDecimals(num) {
+  return roundToTwo(num).toFixed(2);
+}
+
+window.addEventListener("DOMContentLoaded", () => {
+  const savedB64 = localStorage.getItem(STORAGE_KEY_TPL);
+  if (savedB64) {
+    try {
+      templateArrayBuffer = base64ToArrayBuffer(savedB64);
+      const st = document.getElementById("tplStatus");
+      st.textContent = "✔ 已自動載入記憶的 Excel 範本";
+      st.style.color = "var(--success)";
+    } catch (e) {}
+  }
+});
+
+function log(msg, cls = "") {
+  const box = document.getElementById("logBox");
+  const span = document.createElement("div");
+  if (cls) span.className = cls;
+  span.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+  box.appendChild(span);
+  box.scrollTop = box.scrollHeight;
+}
+
+function addCropPreview(title, canvas) {
+  const grid = document.getElementById("cropPreviewGrid");
+  const div = document.createElement("div");
+  div.className = "crop-item";
+  const cap = document.createElement("div");
+  cap.className = "cap";
+  cap.textContent = title;
+  const img = document.createElement("img");
+  img.src = canvas.toDataURL("image/png");
+  div.appendChild(cap);
+  div.appendChild(img);
+  grid.appendChild(div);
+}
+
+function base64ToArrayBuffer(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes.buffer;
+}
+
+function arrayBufferToBase64(buf) {
+  let bin = "";
+  const bytes = new Uint8Array(buf);
+  for (let i = 0; i < bytes.byteLength; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+function handleTemplateUpload(ev) {
+  const file = ev.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    templateArrayBuffer = reader.result;
+    try {
+      localStorage.setItem(STORAGE_KEY_TPL, arrayBufferToBase64(templateArrayBuffer));
+    } catch (e) {}
+    const st = document.getElementById("tplStatus");
+    st.textContent = `✔ 已載入並記憶範本：${file.name}`;
+    st.style.color = "var(--success)";
+    log(`已成功載入並記憶 Excel 範本：${file.name}`, "tag-ok");
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+async function detectVendor(file) {
+  const vendors = ["麗明", "擎邦", "潤德"];
+  for (const v of vendors) {
+    if (file.name.includes(v)) return v;
+  }
+  try {
+    const buf = await file.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+    const page = await pdf.getPage(1);
+    const content = await page.getTextContent();
+    const txt = content.items.map(i => i.str).join("");
+    for (const v of vendors) {
+      if (txt.includes(v)) return v;
+    }
+  } catch (e) {}
+  return null;
+}
+
+function setSlotUI(vendor, file) {
+  slots[vendor] = file;
+  const zone = document.getElementById(`zone-${vendor}`);
+  const nameEl = document.getElementById(`name-${vendor}`);
+  if (file) {
+    zone.classList.add("loaded");
+    nameEl.textContent = file.name;
+  } else {
+    zone.classList.remove("loaded");
+    nameEl.textContent = "點擊選擇或拖曳 PDF 至此";
+  }
+}
+
+function clearSlot(ev, vendor) {
+  ev.stopPropagation();
+  setSlotUI(vendor, null);
+  document.getElementById(`file-${vendor}`).value = "";
+  log(`已清除【${vendor}】欄位檔案。`);
+}
+
+function onDragOver(ev, vendor) {
+  ev.preventDefault();
+  document.getElementById(`zone-${vendor}`).classList.add("dragover");
+}
+function onDragLeave(ev, vendor) {
+  document.getElementById(`zone-${vendor}`).classList.remove("dragover");
+}
+async function onDrop(ev, expectedVendor) {
+  ev.preventDefault();
+  document.getElementById(`zone-${expectedVendor}`).classList.remove("dragover");
+  const files = Array.from(ev.dataTransfer.files).filter(f => f.name.toLowerCase().endsWith(".pdf"));
+  if (files.length > 1) {
+    await assignMultipleFiles(files);
+  } else if (files.length === 1) {
+    await assignSingleFileWithCheck(files[0], expectedVendor);
+  }
+}
+
+async function handleSingleFile(ev, expectedVendor) {
+  const file = ev.target.files[0];
+  if (file) await assignSingleFileWithCheck(file, expectedVendor);
+}
+
+async function handleBatchFiles(ev) {
+  const files = Array.from(ev.target.files);
+  if (files.length) await assignMultipleFiles(files);
+}
+
+async function assignSingleFileWithCheck(file, expectedVendor) {
+  const detected = await detectVendor(file);
+  if (detected && detected !== expectedVendor) {
+    const move = confirm(
+      `【檔名防呆警告】\n您放入【${expectedVendor}】欄位的檔案「${file.name}」\n偵測為【${detected}】的施工日誌！\n\n按「確定」自動幫您歸位到【${detected}】欄位；\n按「取消」則強制留在【${expectedVendor}】欄位。`
+    );
+    if (move) {
+      setSlotUI(detected, file);
+      log(`[防呆歸位] 「${file.name}」已自動移至【${detected}】欄位。`, "tag-warn");
+      return;
+    }
+  }
+  setSlotUI(expectedVendor, file);
+  log(`[已載入] 【${expectedVendor}】← ${file.name}`, "tag-ok");
+}
+
+async function assignMultipleFiles(files) {
+  const unmatched = [];
+  for (const file of files) {
+    const v = await detectVendor(file);
+    if (v) {
+      setSlotUI(v, file);
+      log(`[自動分派] ${file.name} → 【${v}】欄位`, "tag-ok");
+    } else {
+      unmatched.push(file.name);
+    }
+  }
+  if (unmatched.length) {
+    alert("以下檔案名稱與內文未包含「麗明/擎邦/潤德」，請拖曳至對應欄位：\n" + unmatched.join("\n"));
+  }
+}
+
+async function renderFullPageCanvas(page, scale) {
+  const viewport = page.getViewport({ scale });
+  const canvas = document.createElement("canvas");
+  canvas.width = viewport.width;
+  canvas.height = viewport.height;
+  const ctx = canvas.getContext("2d");
+  await page.render({ canvasContext: ctx, viewport }).promise;
+  return canvas;
+}
+
+function cropAndEnhance(fullCanvas, rect, enhance = true) {
+  const sx = Math.floor(fullCanvas.width * rect.x);
+  const sy = Math.floor(fullCanvas.height * rect.y);
+  const sw = Math.floor(fullCanvas.width * rect.w);
+  const sh = Math.floor(fullCanvas.height * rect.h);
+
+  const c = document.createElement("canvas");
+  c.width = sw;
+  c.height = sh;
+  const ctx = c.getContext("2d");
+  ctx.drawImage(fullCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+
+  if (enhance) {
+    const imgData = ctx.getImageData(0, 0, sw, sh);
+    const d = imgData.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const g = d[i + 1];
+      let val = (g - 145) * 2.0 + 150;
+      if (val < 0) val = 0;
+      if (val > 255) val = 255;
+      d[i] = d[i + 1] = d[i + 2] = val;
+    }
+    ctx.putImageData(imgData, 0, 0);
+  }
+  return c;
+}
+
+function stripTableLinesFromCell(canvas) {
+  const w = canvas.width;
+  const h = canvas.height;
+  const out = document.createElement("canvas");
+  out.width = w;
+  out.height = h;
+  const ctx = out.getContext("2d");
+  ctx.drawImage(canvas, 0, 0);
+
+  const imgData = ctx.getImageData(0, 0, w, h);
+  const d = imgData.data;
+
+  for (let y = 0; y < h; y++) {
+    let darkCount = 0;
+    for (let x = 0; x < w; x++) {
+      const idx = (y * w + x) * 4;
+      if (d[idx] < 170) darkCount++;
+    }
+    if (darkCount > w * 0.50) {
+      for (let x = 0; x < w; x++) {
+        const idx = (y * w + x) * 4;
+        d[idx] = d[idx + 1] = d[idx + 2] = 255;
+      }
+    }
+  }
+
+  for (let x = 0; x < w; x++) {
+    let darkCount = 0;
+    for (let y = 0; y < h; y++) {
+      const idx = (y * w + x) * 4;
+      if (d[idx] < 170) darkCount++;
+    }
+    if (darkCount > h * 0.55) {
+      for (let y = 0; y < h; y++) {
+        const idx = (y * w + x) * 4;
+        d[idx] = d[idx + 1] = d[idx + 2] = 255;
+      }
+    }
+  }
+
+  ctx.putImageData(imgData, 0, 0);
+  return out;
+}
+
+function extractProgressFromPdfItems(items) {
+  if (!items || items.length === 0) return null;
+  const planLabel = items.find(it => it.str.includes("預定進度"));
+  const actLabel = items.find(it => it.str.includes("實際進度"));
+  if (!planLabel || !actLabel) return null;
+
+  const findBelow = (label) => {
+    const candidates = items
+      .filter(it => it.ry > label.ry && (it.ry - label.ry) < 0.055 && Math.abs(it.rx - label.rx) < 0.07)
+      .sort((a, b) => Math.abs(a.rx - label.rx) - Math.abs(b.rx - label.rx));
+    for (const c of candidates) {
+      const m = c.str.match(/(\d{1,3}\.\d{1,3})/);
+      if (m) return roundToTwo(m[1]);
+    }
+    return null;
+  };
+
+  const p = findBelow(planLabel);
+  const a = findBelow(actLabel);
+  if (p !== null && a !== null) {
+    return { plan: p, act: a };
+  }
+  return null;
+}
+
+async function recognizeSingleCellNumber(fullCanvas, rect, ocrWorker, label, showPreview = false, options = {}) {
+  const { minIntDigits = 1, maxDecimals = 2 } = options;
+  const yShifts = [0, -0.002, 0.002, -0.004];
+  let bestPreviewCanvas = null;
+  let fallbackCandidate = null;
+
+  for (const dy of yShifts) {
+    const tryRect = { x: rect.x, y: rect.y + dy, w: rect.w, h: rect.h };
+    for (const enhance of [false, true]) {
+      const rawCrop = cropAndEnhance(fullCanvas, tryRect, enhance);
+      const cleanCrop = stripTableLinesFromCell(rawCrop);
+      if (!bestPreviewCanvas && dy === 0 && !enhance) bestPreviewCanvas = cleanCrop;
+
+      const scale = 2;
+      const pad = 32;
+      const paddedCanvas = document.createElement("canvas");
+      paddedCanvas.width = cleanCrop.width * scale + pad * 2;
+      paddedCanvas.height = cleanCrop.height * scale + pad * 2;
+      const pCtx = paddedCanvas.getContext("2d");
+      pCtx.fillStyle = "#ffffff";
+      pCtx.fillRect(0, 0, paddedCanvas.width, paddedCanvas.height);
+      pCtx.drawImage(cleanCrop, pad, pad, cleanCrop.width * scale, cleanCrop.height * scale);
+
+      await ocrWorker.setParameters({
+        tessedit_pageseg_mode: "7",
+        tessedit_char_whitelist: "0123456789.%"
+      });
+      const res = await ocrWorker.recognize(paddedCanvas);
+      await ocrWorker.setParameters({
+        tessedit_pageseg_mode: "6",
+        tessedit_char_whitelist: ""
+      });
+
+      const raw = res.data.text.trim();
+      const m = raw.match(/(\d{1,3})\.(\d{1,3})(%?)/);
+      if (m) {
+        const intPart = m[1];
+        let decPart = m[2];
+        const hasPct = m[3] === "%";
+
+        if (maxDecimals === 2 && decPart.length === 3 && !hasPct) {
+          decPart = decPart.slice(0, 2);
+        }
+
+        const numStr = `${intPart}.${decPart}`;
+        const rounded = roundToTwo(numStr);
+
+        if (intPart.length >= minIntDigits && decPart.length >= 2) {
+          if (showPreview) addCropPreview(`${label}（抓到：${rounded.toFixed(2)}%）`, cleanCrop);
+          log(`[${label} 儲存格OCR] dy=${dy}, 增強=${enhance} → 原始"${raw}" → ${rounded.toFixed(2)}`, "tag-debug");
+          return rounded;
+        }
+        if (!fallbackCandidate) {
+          fallbackCandidate = { val: rounded, crop: cleanCrop, raw };
+        }
+      }
+    }
+  }
+
+  if (fallbackCandidate) {
+    if (showPreview) addCropPreview(`${label}（抓到：${fallbackCandidate.val.toFixed(2)}%）`, fallbackCandidate.crop);
+    return fallbackCandidate.val;
+  }
+
+  if (showPreview && bestPreviewCanvas) {
+    addCropPreview(`${label}（未抓到，請看此框是否偏位）`, bestPreviewCanvas);
+  }
+  log(`[${label} 儲存格OCR] 全部嘗試均未抓到數字`, "tag-warn");
+  return 0;
+}
+
+function compactChineseSpaces(str) {
+  return str
+    .replace(/([\u4e00-\u9fa5\u3000-\u303f\uff00-\uffef])\s+([\u4e00-\u9fa5\u3000-\u303f\uff00-\uffef])/g, "$1$2")
+    .replace(/([\u4e00-\u9fa5])\s+([\u4e00-\u9fa5])/g, "$1$2")
+    .replace(/([\u4e00-\u9fa5])\s+([A-Za-z0-9#\(\)~])/g, "$1$2")
+    .replace(/([A-Za-z0-9\)~])\s+([\u4e00-\u9fa5])/g, "$1$2")
+    .replace(/\s*、\s*/g, "、");
+}
+
+function fixFloorOcrTypos(str) {
+  return str
+    .replace(/BIF/g, "B1F")
+    .replace(/BSF/g, "B3F")
+    .replace(/RIF/g, "R1F")
+    .replace(/RTF/g, "R1F")
+    .replace(/\(9-\s*(?:們|和位)\)/g, "(3-4F)")
+    .replace(/、敬、/g, "、1F")
+    .replace(/(^|、)1(廁所|碼頭)/g, "$11F$2")
+    .replace(/(^|、)IF(廁所|碼頭)/g, "$11F$2");
+}
+
+function parseWorkOrInspItems(rawText) {
+  let cleaned = rawText
+    .replace(/^[|｜\$＄_—\-]+/gm, "")
+    .replace(/[|｜丨\[\]【】「」『』_—》〉]+/g, " ")
+    .replace(/\r/g, "")
+    .trim();
+
+  if (!cleaned) return "";
+
+  cleaned = cleaned.replace(/(?:^|\n|\s)\d{1,2}\s*[\.、．]\s*$/g, "").trim();
+  if (!cleaned || /^\d{1,2}\s*[\.、．]?$/.test(cleaned)) return "";
+
+  const lines = cleaned.split("\n").map(l => l.trim()).filter(Boolean);
+  const allItems = [];
+
+  for (const line of lines) {
+    const regex = /(?:^|\s+|(?<=[\u4e00-\u9fa5\)）]))(\d{1,2})\s*[\.、．]\s*(?=[^\s\.])/g;
+    const markers = [];
+    let m;
+    while ((m = regex.exec(line)) !== null) {
+      markers.push({
+        index: m.index,
+        fullMatch: m[0],
+        num: parseInt(m[1], 10)
+      });
+    }
+
+    if (markers.length === 0) {
+      const pure = line.replace(/^\d{1,2}\s*[\.、．]\s*/, "").replace(/\s+/g, " ").trim();
+      if (pure.length >= 2) {
+        allItems.push(fixFloorOcrTypos(compactChineseSpaces(pure)));
+      }
+      continue;
+    }
+
+    const validMarkers = [];
+    let prevNum = 0;
+    for (let i = 0; i < markers.length; i++) {
+      const cur = markers[i];
+      if (i === 0) {
+        if (cur.num >= 1 && cur.num <= 15) {
+          validMarkers.push(cur);
+          prevNum = cur.num;
+        }
+      } else {
+        if (cur.num > prevNum && cur.num <= prevNum + 5) {
+          validMarkers.push(cur);
+          prevNum = cur.num;
+        }
+      }
+    }
+
+    if (validMarkers.length === 0) {
+      const pure = line.replace(/\s+/g, " ").trim();
+      if (pure.length >= 2) allItems.push(fixFloorOcrTypos(compactChineseSpaces(pure)));
+      continue;
+    }
+
+    for (let i = 0; i < validMarkers.length; i++) {
+      const start = validMarkers[i].index + validMarkers[i].fullMatch.length;
+      const end = i + 1 < validMarkers.length ? validMarkers[i + 1].index : line.length;
+      let piece = line.slice(start, end)
+        .replace(/\s+/g, " ")
+        .replace(/^[、，,．\.:\s]+|[、，,．\.:\s]+$/g, "")
+        .trim();
+      if (piece.length >= 2) {
+        allItems.push(fixFloorOcrTypos(compactChineseSpaces(piece)));
+      }
+    }
+  }
+
+  return allItems.join("、");
+}
+
+async function extractPositionedText(page) {
+  const vp = page.getViewport({ scale: 1.0 });
+  const tc = await page.getTextContent();
+  return tc.items
+    .filter(it => it.str.trim().length > 0)
+    .map(it => ({
+      str: it.str.trim(),
+      rx: it.transform[4] / vp.width,
+      ry: 1 - (it.transform[5] / vp.height)
+    }));
+}
+
+// =========================================================================
+// 1. 潤德（已精準抓出 22.00 與 18.70）
+// =========================================================================
+async function parseRundePdf(file) {
+  log("正在解析【潤德】施工日誌...");
+  const buf = await file.arrayBuffer();
+  const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+  const page1 = await pdf.getPage(1);
+  const items = await extractPositionedText(page1);
+  const fullText = items.map(i => i.str).join(" ");
+
+  let dateStr = "";
+  const mRoc = fullText.match(/填表日期[：:]\s*(\d{2,3})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日/);
+  if (mRoc) {
+    const y = parseInt(mRoc[1], 10) + 1911;
+    dateStr = `${y}-${String(mRoc[2]).padStart(2, "0")}-${String(mRoc[3]).padStart(2, "0")}`;
+  } else {
+    const mFile = file.name.match(/(20\d{2})(\d{2})(\d{2})/);
+    if (mFile) dateStr = `${mFile[1]}-${mFile[2]}-${mFile[3]}`;
+  }
+
+  let weatherAm = "晴", weatherPm = "晴";
+  const mW = fullText.match(/上午[：:]\s*([晴陰雨])[\s\S]{0,15}下午[：:]\s*([晴陰雨])/);
+  if (mW) {
+    weatherAm = mW[1];
+    weatherPm = mW[2];
+  }
+
+  const planLabel = items.find(it => it.str.includes("預定進度"));
+  const actLabel = items.find(it => it.str.includes("實際進度"));
+  let plan = 0, act = 0;
+
+  const extractPureProgressNum = (str) => {
+    if (/[年月日天]/.test(str)) return null;
+    const m = str.trim().match(/^(\d{1,3}(?:\.\d{1,3})?)\s*%?$/);
+    if (!m) return null;
+    const val = roundToTwo(m[1]);
+    return (val >= 0 && val <= 100) ? val : null;
+  };
+
+  if (planLabel && actLabel) {
+    const planItem = items
+      .filter(it => Math.abs(it.ry - planLabel.ry) < 0.012 && it.rx > planLabel.rx && it.rx < actLabel.rx)
+      .sort((a, b) => a.rx - b.rx)
+      .find(it => extractPureProgressNum(it.str) !== null);
+
+    const actItem = items
+      .filter(it => Math.abs(it.ry - actLabel.ry) < 0.012 && it.rx > actLabel.rx)
+      .sort((a, b) => a.rx - b.rx)
+      .find(it => extractPureProgressNum(it.str) !== null);
+
+    if (planItem) plan = extractPureProgressNum(planItem.str);
+    if (actItem) act = extractPureProgressNum(actItem.str);
+  }
+
+  if (plan === 0 || act === 0) {
+    const pctItems = items
+      .filter(it => /^\d{1,3}(?:\.\d{1,3})?\s*%$/.test(it.str.trim()) && it.ry < 0.30)
+      .sort((a, b) => a.rx - b.rx);
+    if (pctItems.length >= 2) {
+      if (plan === 0) plan = roundToTwo(pctItems[0].str);
+      if (act === 0) act = roundToTwo(pctItems[1].str);
+    }
+  }
+
+  const remarkHeader = items.find(it => it.str.includes("備註") && it.ry > 0.20 && it.ry < 0.38);
+  const sec2Header = items.find(it => it.str.includes("工地材料") && it.ry > 0.28);
+  const minY = remarkHeader ? remarkHeader.ry + 0.008 : 0.30;
+  const maxY = sec2Header ? sec2Header.ry - 0.005 : 0.48;
+
+  const remarkItems = items
+    .filter(it => it.rx > 0.55 && it.ry >= minY && it.ry <= maxY)
+    .sort((a, b) => a.ry - b.ry || a.rx - b.rx);
+
+  const rowsByY = [];
+  for (const it of remarkItems) {
+    const last = rowsByY[rowsByY.length - 1];
+    if (last && Math.abs(last.ry - it.ry) < 0.01) {
+      last.text += " " + it.str;
+    } else {
+      rowsByY.push({ ry: it.ry, text: it.str });
+    }
+  }
+
+  const workList = rowsByY
+    .map(r => r.text
+      .replace(/(\d+)\.(\d+)\.(\d+)F\s*/g, "$1F&$2F&$3F")
+      .replace(/(\d+)\.(\d+)F\s*/g, "$1F&$2F")
+      .replace(/(\d+F)\s+/g, "$1")
+      .trim()
+    )
+    .filter(t => t.length >= 2);
+
+  let safetyOk = true;
+  if (pdf.numPages >= 2) {
+    const page2 = await pdf.getPage(2);
+    const tc2 = await page2.getTextContent();
+    const txt2 = tc2.items.map(i => i.str).join("");
+    if (txt2.includes("不合格") && !txt2.includes("合格")) safetyOk = false;
+  }
+
+  return { date: dateStr, weatherAm, weatherPm, plan, act, work: workList.join("、"), insp: "", safetyOk };
+}
+
+// =========================================================================
+// 2. 擎邦（依據 image_2557ac.png 微調預定進度小格為 x: 0.698, y: 0.574, w: 0.088, h: 0.017）
+// =========================================================================
+async function parseQingbangPdf(file, ocrWorker) {
+  log("正在解析【擎邦】施工日誌...");
+  const buf = await file.arrayBuffer();
+  const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+  const page1 = await pdf.getPage(1);
+
+  const pdfItems = await extractPositionedText(page1);
+  let plan = 0, act = 0;
+  const directProg = extractProgressFromPdfItems(pdfItems);
+
+  const fullCanvas = await renderFullPageCanvas(page1, 4.2);
+
+  const cRight = cropAndEnhance(fullCanvas, { x: 0.51, y: 0.545, w: 0.46, h: 0.23 });
+  addCropPreview("擎邦①（進度＋取樣）：預定/實際進度 ＋ 五、施工取樣試驗紀錄", cRight);
+  const resRight = await ocrWorker.recognize(cRight);
+  const rightLines = resRight.data.text.split("\n").map(l => l.trim()).filter(Boolean);
+  log(`[擎邦進度區OCR]\n${rightLines.join(" | ")}`, "tag-debug");
+
+  if (directProg) {
+    plan = directProg.plan;
+    act = directProg.act;
+    log(`[擎邦進度-PDF文字層直讀] 預定: ${plan.toFixed(2)}% / 實際: ${act.toFixed(2)}%`, "tag-ok");
+  } else {
+    // 依據 image_2557ac.png 微調：x 往左移至 0.698、y 往上移至 0.574、寬高放寬為 0.088 x 0.017，讓 71.10% 完整置中
+    plan = await recognizeSingleCellNumber(
+      fullCanvas,
+      { x: 0.698, y: 0.574, w: 0.088, h: 0.017 },
+      ocrWorker,
+      "擎邦預定進度小格",
+      true,
+      { minIntDigits: 2, maxDecimals: 2 }
+    );
+    act = await recognizeSingleCellNumber(
+      fullCanvas,
+      { x: 0.794, y: 0.576, w: 0.080, h: 0.015 },
+      ocrWorker,
+      "擎邦實際進度小格",
+      true,
+      { minIntDigits: 2, maxDecimals: 2 }
+    );
+  }
+
+  const sec5Lines = [];
+  let inSec5 = false;
+  for (const line of rightLines) {
+    if (line.includes("施工取樣") || line.includes("試驗紀錄") || line.includes("取樣試驗")) {
+      inSec5 = true;
+      continue;
+    }
+    if (inSec5) {
+      if (line.includes("工地主管") || line.includes("製表") || line.includes("六、")) break;
+      sec5Lines.push(line);
+    }
+  }
+  const inspText = parseWorkOrInspItems(sec5Lines.join("\n"));
+
+  const cLeft = cropAndEnhance(fullCanvas, { x: 0.055, y: 0.675, w: 0.46, h: 0.125 });
+  addCropPreview("擎邦②（本日記事）：六、本日記事（機電類下一行起算）", cLeft);
+  const resLeft = await ocrWorker.recognize(cLeft);
+  const leftLines = resLeft.data.text.split("\n").map(l => l.trim()).filter(Boolean);
+  log(`[擎邦記事區OCR]\n${leftLines.join(" | ")}`, "tag-debug");
+
+  const sec6Lines = [];
+  let afterMepHeader = false;
+  const hasMepHeader = leftLines.some(l => l.includes("機電類") || l.includes("機電"));
+
+  for (const line of leftLines) {
+    if (line.includes("工地主管") || line.includes("製表") || line.includes("勞安類") || line.includes("明日預定")) break;
+    if (hasMepHeader) {
+      if (!afterMepHeader) {
+        if (line.includes("機電類") || line.includes("機電")) {
+          afterMepHeader = true;
+          const rest = line.replace(/^.*?機電類?\s*[：:、]?\s*/, "").trim();
+          if (rest.length >= 2) sec6Lines.push(rest);
+        }
+        continue;
+      }
+      sec6Lines.push(line);
+    } else {
+      if (line.includes("本日記事") || /^六[、\.．]/.test(line)) continue;
+      sec6Lines.push(line);
+    }
+  }
+  let workText = parseWorkOrInspItems(sec6Lines.join("\n"));
+  workText = workText.replace(/^[、，,\s]*機電類?\s*[：:、]?\s*/, "").replace(/^[、，,\s]+/, "").trim();
+
+  let dateStr = "";
+  const mFile = file.name.match(/(20\d{2})(\d{2})(\d{2})/);
+  if (mFile) dateStr = `${mFile[1]}-${mFile[2]}-${mFile[3]}`;
+
+  return { date: dateStr, plan, act, work: workText, insp: inspText };
+}
+
+// =========================================================================
+// 3. 麗明（已完全精準）
+// =========================================================================
+async function parseLimingPdf(file, ocrWorker) {
+  log("正在解析【麗明】施工日誌...");
+  const buf = await file.arrayBuffer();
+  const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+  const page1 = await pdf.getPage(1);
+
+  const pdfItems = await extractPositionedText(page1);
+  let plan = 0, act = 0;
+  const directProg = extractProgressFromPdfItems(pdfItems);
+
+  const fullCanvas = await renderFullPageCanvas(page1, 4.2);
+
+  if (directProg) {
+    plan = directProg.plan;
+    act = directProg.act;
+    log(`[麗明進度-PDF文字層直讀] 預定: ${plan.toFixed(2)}% / 實際: ${act.toFixed(2)}%`, "tag-ok");
+  } else {
+    plan = await recognizeSingleCellNumber(
+      fullCanvas,
+      { x: 0.610, y: 0.495, w: 0.088, h: 0.017 },
+      ocrWorker,
+      "麗明預定進度",
+      false,
+      { minIntDigits: 2, maxDecimals: 3 }
+    );
+    act = await recognizeSingleCellNumber(
+      fullCanvas,
+      { x: 0.708, y: 0.495, w: 0.088, h: 0.017 },
+      ocrWorker,
+      "麗明實際進度",
+      false,
+      { minIntDigits: 2, maxDecimals: 3 }
+    );
+  }
+
+  const cInspOnly = cropAndEnhance(fullCanvas, { x: 0.455, y: 0.503, w: 0.47, h: 0.068 });
+  const resInsp = await ocrWorker.recognize(cInspOnly);
+  const inspRawLines = resInsp.data.text.split("\n").map(l => l.trim()).filter(Boolean);
+  log(`[麗明查驗區OCR]\n${inspRawLines.join(" | ")}`, "tag-debug");
+
+  const sec5Lines = [];
+  let startCaptureInsp = false;
+  for (const line of inspRawLines) {
+    if (line.includes("本日記事") || line.includes("土建類") || /^六[、\.．]/.test(line)) break;
+    const cleanLine = line.replace(/\s+/g, "");
+    const idx8F = cleanLine.indexOf("8F廁所");
+    if (!startCaptureInsp) {
+      if (idx8F !== -1) {
+        startCaptureInsp = true;
+        sec5Lines.push(line.replace(/^.*?(?=8F\s*廁所)/, ""));
+      } else if (cleanLine.includes("8F") || cleanLine.includes("玻璃門") || cleanLine.includes("會勘")) {
+        startCaptureInsp = true;
+        sec5Lines.push(line.replace(/^.*?(?=8F)/, ""));
+      }
+    } else {
+      sec5Lines.push(line);
+    }
+  }
+  const inspText = parseWorkOrInspItems((sec5Lines.length ? sec5Lines : inspRawLines).join("\n"));
+
+  const cRight = cropAndEnhance(fullCanvas, { x: 0.445, y: 0.47, w: 0.49, h: 0.105 });
+  addCropPreview("麗明①（左上圖）：四、工程進度 ＋ 8F廁所起讀查驗", cRight);
+
+  const cSec6 = cropAndEnhance(fullCanvas, { x: 0.055, y: 0.552, w: 0.885, h: 0.078 });
+  addCropPreview("麗明②（右上圖）：六、本日記事（土建類下一行～勞安類上一行）", cSec6);
+  const resSec6 = await ocrWorker.recognize(cSec6);
+  const sec6AllLines = resSec6.data.text.split("\n").map(l => l.trim()).filter(Boolean);
+  log(`[麗明土建OCR]\n${sec6AllLines.join(" | ")}`, "tag-debug");
+
+  const sec6Lines = [];
+  let afterCivilHeader = false;
+  const hasCivilHeader = sec6AllLines.some(l => l.includes("土建類") || l.includes("土建") || /^類\s*[：:]/.test(l));
+
+  for (const line of sec6AllLines) {
+    if (/勞安|勞工安全|明日預定|工地主管/.test(line)) {
+      break;
+    }
+    if (hasCivilHeader) {
+      if (!afterCivilHeader) {
+        if (line.includes("土建類") || line.includes("土建") || /^類\s*[：:]/.test(line)) {
+          afterCivilHeader = true;
+          const rest = line.replace(/^.*?(?:土建)?類\s*[：:、]?\s*/, "").trim();
+          if (rest.length >= 2) sec6Lines.push(rest);
+        }
+        continue;
+      }
+      sec6Lines.push(line);
+    } else {
+      if (line.includes("本日記事") || /^六[、\.．]/.test(line)) continue;
+      sec6Lines.push(line);
+    }
+  }
+  let workText = parseWorkOrInspItems(sec6Lines.join("\n"));
+  workText = workText
+    .replace(/^[、，,\s]*(?:土建)?類\s*[：:、]?\s*/, "")
+    .replace(/^[、，,\s]+/, "")
+    .replace(/[、，,\s]*勞安類?\s*[：:、]?\s*$/, "")
+    .trim();
+
+  let dateStr = "";
+  const mFile = file.name.match(/(20\d{2})(\d{2})(\d{2})/);
+  if (mFile) dateStr = `${mFile[1]}-${mFile[2]}-${mFile[3]}`;
+
+  return { date: dateStr, plan, act, work: workText, insp: inspText };
+}
+
+async function parseAllPdfs() {
+  for (const v of ["麗明", "擎邦", "潤德"]) {
+    if (!slots[v]) {
+      alert(`請先放入【${v}】施工日誌 PDF！`);
+      return;
+    }
+  }
+  const names = new Set([slots["麗明"].name, slots["擎邦"].name, slots["潤德"].name]);
+  if (names.size < 3) {
+    alert("【防呆警告】三個欄位中有重複的檔案，請確認三家廠商的 PDF 皆不相同！");
+    return;
+  }
+
+  const btn = document.getElementById("btnParse");
+  btn.disabled = true;
+  btn.textContent = "⏳ 正在解析中，請稍候...";
+  document.getElementById("cropPreviewGrid").innerHTML = "";
+
+  let ocrWorker = null;
+  try {
+    const dRd = await parseRundePdf(slots["潤德"]);
+    log(`✔ 【潤德】完成：預定 ${dRd.plan.toFixed(2)}%、實際 ${dRd.act.toFixed(2)}%`, "tag-ok");
+
+    log("正在載入繁體中文 OCR 引擎（chi_tra）...");
+    ocrWorker = await Tesseract.createWorker("chi_tra");
+    await ocrWorker.setParameters({ tessedit_pageseg_mode: "6" });
+
+    const dLm = await parseLimingPdf(slots["麗明"], ocrWorker);
+    log(`✔ 【麗明】完成：預定 ${dLm.plan.toFixed(2)}%、實際 ${dLm.act.toFixed(2)}%`, "tag-ok");
+
+    const dQb = await parseQingbangPdf(slots["擎邦"], ocrWorker);
+    log(`✔ 【擎邦】完成：預定 ${dQb.plan.toFixed(2)}%、實際 ${dQb.act.toFixed(2)}%`, "tag-ok");
+
+    const dt = dRd.date || dLm.date || dQb.date;
+    if (dt) document.getElementById("reportDate").value = dt;
+    document.getElementById("weatherAm").value = dRd.weatherAm || "晴";
+    document.getElementById("weatherPm").value = dRd.weatherPm || "晴";
+    document.getElementById("safetyPassed").checked = dRd.safetyOk;
+
+    document.getElementById("lmPlan").value = formatTwoDecimals(dLm.plan);
+    document.getElementById("lmAct").value = formatTwoDecimals(dLm.act);
+    document.getElementById("lmWork").value = dLm.work;
+    document.getElementById("lmInsp").value = dLm.insp;
+
+    document.getElementById("qbPlan").value = formatTwoDecimals(dQb.plan);
+    document.getElementById("qbAct").value = formatTwoDecimals(dQb.act);
+    document.getElementById("qbWork").value = dQb.work;
+    document.getElementById("qbInsp").value = dQb.insp;
+
+    document.getElementById("rdPlan").value = formatTwoDecimals(dRd.plan);
+    document.getElementById("rdAct").value = formatTwoDecimals(dRd.act);
+    document.getElementById("rdWork").value = dRd.work;
+    document.getElementById("rdInsp").value = dRd.insp;
+
+    log("✅ 全部解析完成！所有進度均已自動四捨五入至小數第二位。", "tag-ok");
+  } catch (err) {
+    log(`❌ 解析發生錯誤：${err.message}`, "tag-err");
+    alert("解析失敗：" + err.message);
+  } finally {
+    if (ocrWorker) await ocrWorker.terminate();
+    btn.disabled = false;
+    btn.textContent = "▶ 1. 自動解析 3 個 PDF 並帶入資料";
+  }
+}
+
+function getDisplayWidth(str) {
+  let w = 0;
+  for (const ch of str) {
+    w += ch.charCodeAt(0) > 255 ? 2.0 : 1.15;
+  }
+  return w;
+}
+
+function wrapToLines(text, maxWidth = 104.0) {
+  if (getDisplayWidth(text) <= maxWidth) return [text];
+  const lines = [];
+  let rem = text;
+  while (rem.length > 0) {
+    if (getDisplayWidth(rem) <= maxWidth) {
+      lines.push(rem);
+      break;
+    }
+    let cut = rem.length;
+    while (cut > 1 && getDisplayWidth(rem.slice(0, cut)) > maxWidth) cut--;
+    const p1 = rem.lastIndexOf("、", cut);
+    const p2 = rem.lastIndexOf("，", cut);
+    const sep = Math.max(p1, p2);
+    const splitIdx = sep > 0 ? sep + 1 : cut;
+    lines.push(rem.slice(0, splitIdx));
+    rem = rem.slice(splitIdx).trimStart();
+  }
+  return lines;
+}
+
+function setCellInXml(doc, sharedStrings, cellRef, value, isNumber = false) {
+  const rowNum = parseInt(cellRef.replace(/[A-Z]+/, ""), 10);
+  const sheetData = doc.getElementsByTagName("sheetData")[0];
+  let rowEl = null;
+  for (const r of sheetData.getElementsByTagName("row")) {
+    if (parseInt(r.getAttribute("r"), 10) === rowNum) {
+      rowEl = r;
+      break;
+    }
+  }
+  if (!rowEl) return;
+
+  let cellEl = null;
+  for (const c of rowEl.getElementsByTagName("c")) {
+    if (c.getAttribute("r") === cellRef) {
+      cellEl = c;
+      break;
+    }
+  }
+  if (!cellEl) {
+    cellEl = doc.createElementNS(doc.documentElement.namespaceURI, "c");
+    cellEl.setAttribute("r", cellRef);
+    rowEl.appendChild(cellEl);
+  }
+
+  while (cellEl.firstChild) cellEl.removeChild(cellEl.firstChild);
+
+  if (value === null || value === undefined || value === "") {
+    cellEl.removeAttribute("t");
+    return;
+  }
+
+  if (isNumber) {
+    cellEl.removeAttribute("t");
+    const vEl = doc.createElementNS(doc.documentElement.namespaceURI, "v");
+    vEl.textContent = String(value);
+    cellEl.appendChild(vEl);
+  } else {
+    cellEl.setAttribute("t", "s");
+    const idx = sharedStrings.length;
+    sharedStrings.push(String(value));
+    const vEl = doc.createElementNS(doc.documentElement.namespaceURI, "v");
+    vEl.textContent = String(idx);
+    cellEl.appendChild(vEl);
+  }
+}
+
+function dateToExcelSerial(dateStr) {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const utc = Date.UTC(y, m - 1, d);
+  const epoch = Date.UTC(1899, 11, 30);
+  return Math.round((utc - epoch) / 86400000);
+}
+
+async function exportExcel() {
+  if (!templateArrayBuffer) {
+    alert("請先點右上角「載入 監造日報.xlsx 範本」再匯出！（載入一次後瀏覽器會自動記憶）");
+    return;
+  }
+  try {
+    const zip = await JSZip.loadAsync(templateArrayBuffer);
+    const sheetXmlStr = await zip.file("xl/worksheets/sheet1.xml").async("string");
+    const ssXmlStr = await zip.file("xl/sharedStrings.xml").async("string");
+
+    const parser = new DOMParser();
+    const sheetDoc = parser.parseFromString(sheetXmlStr, "application/xml");
+    const ssDoc = parser.parseFromString(ssXmlStr, "application/xml");
+
+    const sharedStrings = [];
+    for (const si of ssDoc.getElementsByTagName("si")) {
+      const tNodes = si.getElementsByTagName("t");
+      let txt = "";
+      for (const t of tNodes) txt += t.textContent;
+      sharedStrings.push(txt);
+    }
+
+    const reportDateStr = document.getElementById("reportDate").value || "2026-12-04";
+    const excelSerial = dateToExcelSerial(reportDateStr);
+
+    setCellInXml(sheetDoc, sharedStrings, "K3", excelSerial, true);
+    setCellInXml(sheetDoc, sharedStrings, "K5", document.getElementById("weatherAm").value, false);
+    setCellInXml(sheetDoc, sharedStrings, "L5", document.getElementById("weatherPm").value, false);
+
+    setCellInXml(sheetDoc, sharedStrings, "F6", roundToTwo(document.getElementById("lmPlan").value), true);
+    setCellInXml(sheetDoc, sharedStrings, "I6", roundToTwo(document.getElementById("lmAct").value), true);
+
+    setCellInXml(sheetDoc, sharedStrings, "F7", roundToTwo(document.getElementById("qbPlan").value), true);
+    setCellInXml(sheetDoc, sharedStrings, "I7", roundToTwo(document.getElementById("qbAct").value), true);
+
+    setCellInXml(sheetDoc, sharedStrings, "F8", roundToTwo(document.getElementById("rdPlan").value), true);
+    setCellInXml(sheetDoc, sharedStrings, "I8", roundToTwo(document.getElementById("rdAct").value), true);
+
+    setCellInXml(sheetDoc, sharedStrings, "C10", "■已檢查", false);
+    setCellInXml(sheetDoc, sharedStrings, "C11", "■已檢查", false);
+    setCellInXml(sheetDoc, sharedStrings, "C12", "□已檢查", false);
+    setCellInXml(sheetDoc, sharedStrings, "C13", "■已檢查", false);
+
+    const lmW = document.getElementById("lmWork").value.trim().replace(/。+$/, "");
+    const qbW = document.getElementById("qbWork").value.trim().replace(/。+$/, "");
+    const rdW = document.getElementById("rdWork").value.trim().replace(/。+$/, "");
+    const workLines = [];
+    if (lmW) workLines.push(`麗明：${lmW}。`);
+    if (qbW) workLines.push(`擎邦：${qbW}。`);
+    if (rdW) workLines.push(`潤德：${rdW}。`);
+    setCellInXml(sheetDoc, sharedStrings, "A15", workLines.join("\n"), false);
+
+    const inspList = [
+      ["麗明", document.getElementById("lmInsp").value.trim().replace(/。+$/, "")],
+      ["擎邦", document.getElementById("qbInsp").value.trim().replace(/。+$/, "")],
+      ["潤德", document.getElementById("rdInsp").value.trim().replace(/。+$/, "")]
+    ];
+    const allLines = [];
+    for (const [vendor, txt] of inspList) {
+      const cleanCheck = txt.replace(/^\d{1,2}\s*[\.、．]?\s*$/, "").trim();
+      if (cleanCheck) {
+        allLines.push(...wrapToLines(`${vendor}：${cleanCheck}。`, 104.0));
+      }
+    }
+    for (let i = 0; i < 6; i++) {
+      const rowNum = 26 + i;
+      if (i < allLines.length) {
+        setCellInXml(sheetDoc, sharedStrings, `A${rowNum}`, allLines[i], false);
+      } else {
+        setCellInXml(sheetDoc, sharedStrings, `A${rowNum}`, "", false);
+      }
+    }
+
+    const safeOk = document.getElementById("safetyPassed").checked;
+    setCellInXml(
+      sheetDoc,
+      sharedStrings,
+      "A38",
+      safeOk ? "(一)施工廠商施工前檢查事項辦理情形：■完成 □未完成" : "(一)施工廠商施工前檢查事項辦理情形：□完成 ■未完成",
+      false
+    );
+
+    const sst = ssDoc.documentElement;
+    while (sst.firstChild) sst.removeChild(sst.firstChild);
+    sst.setAttribute("count", String(sharedStrings.length));
+    sst.setAttribute("uniqueCount", String(sharedStrings.length));
+    for (const str of sharedStrings) {
+      const si = ssDoc.createElementNS(sst.namespaceURI, "si");
+      const t = ssDoc.createElementNS(sst.namespaceURI, "t");
+      if (str.includes("\n") || str.startsWith(" ") || str.endsWith(" ")) {
+        t.setAttribute("xml:space", "preserve");
+      }
+      t.textContent = str;
+      si.appendChild(t);
+      sst.appendChild(si);
+    }
+
+    const serializer = new XMLSerializer();
+    zip.file("xl/worksheets/sheet1.xml", serializer.serializeToString(sheetDoc));
+    zip.file("xl/sharedStrings.xml", serializer.serializeToString(ssDoc));
+
+    if (zip.file("xl/calcChain.xml")) zip.remove("xl/calcChain.xml");
+
+    const outBlob = await zip.generateAsync({
+      type: "blob",
+      mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    });
+
+    const ymd = reportDateStr.replace(/-/g, "");
+    const outName = `監造日報${ymd}.xlsx`;
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(outBlob);
+    a.download = outName;
+    a.click();
+    log(`✅ 已自動生成並下載：${outName}`, "tag-ok");
+  } catch (err) {
+    log(`❌ 匯出 Excel 失敗：${err.message}`, "tag-err");
+    alert("匯出失敗：" + err.message);
+  }
+}
+</script>
+</body>
+</html>
